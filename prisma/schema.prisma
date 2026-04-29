@@ -1,0 +1,275 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum DemoRole {
+  clinician
+  nurse
+  pharmacist
+  admin
+}
+
+enum EncounterStatus {
+  planned
+  in_progress
+  finished
+}
+
+enum MedRequestStatus {
+  draft
+  active
+  on_hold
+  cancelled
+  completed
+  entered_in_error
+  unknown
+}
+
+enum MedRequestIntent {
+  proposal
+  plan
+  order
+}
+
+enum PharmacyReviewStatus {
+  pending
+  approved
+  rejected
+}
+
+enum AdministrationStatus {
+  scheduled
+  due
+  overdue
+  administered
+  missed
+  not_given
+}
+
+enum TaskStatus {
+  requested
+  in_progress
+  completed
+  cancelled
+}
+
+enum AuditAction {
+  create
+  update
+  delete
+  approve
+  reject
+  administer
+  override
+  login
+  session_role_change
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  role      DemoRole
+  createdAt DateTime @default(now())
+  audits    AuditEvent[]
+}
+
+model Patient {
+  id           String   @id @default(cuid())
+  /// FHIR Patient.identifier — synthetic demo only
+  mrn          String   @unique
+  givenName    String
+  familyName   String
+  birthDate    DateTime
+  gender       String?
+  /// kg — nullable for “missing weight” demo path
+  weightKg     Float?
+  /// JSON array of { substance, criticality }
+  allergiesJson String   @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  encounters           Encounter[]
+  conditions           Condition[]
+  observations         Observation[]
+  medicationRequests   MedicationRequest[]
+  administrations      MedicationAdministration[]
+  tasks                Task[]
+}
+
+/// FHIR Observation — demo vitals and clinical measurements for the chart
+model Observation {
+  id          String    @id @default(cuid())
+  patientId   String
+  patient     Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounterId String?
+  encounter   Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  /// LOINC or local code
+  code    String
+  display String
+
+  /// ValueQuantity for numeric vitals (e.g. RR, BP components as separate observations in demo)
+  valueNumber Float?
+  unit        String?
+  /// For coded or free-text interpretations when not numeric
+  valueText String?
+
+  effectiveAt DateTime @default(now())
+  status      String   @default("final")
+
+  createdAt DateTime @default(now())
+}
+
+model Encounter {
+  id         String            @id @default(cuid())
+  patientId  String
+  patient    Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  status     EncounterStatus    @default(in_progress)
+  /// class like IMP (inpatient) — demo string
+  classCode  String            @default("IMP")
+  periodStart DateTime         @default(now())
+  periodEnd   DateTime?
+  createdAt  DateTime          @default(now())
+
+  observations Observation[]
+  medicationRequests MedicationRequest[]
+  tasks              Task[]
+}
+
+model Condition {
+  id            String   @id @default(cuid())
+  patientId     String
+  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  /// ICD-10 or SNOMED code — demo
+  code          String
+  display       String
+  clinicalStatus String  @default("active")
+  recordedDate  DateTime @default(now())
+}
+
+/// Formulary — owned by pharmacy governance (see docs)
+model FormularyEntry {
+  id          String   @id @default(cuid())
+  rxNormCode  String   @unique
+  displayName String
+  isActive    Boolean  @default(true)
+  /// JSON: max single dose, route allow-list, etc.
+  rulesJson   String   @default("{}")
+  createdAt   DateTime @default(now())
+}
+
+model MedicationRequest {
+  id              String              @id @default(cuid())
+  patientId       String
+  patient         Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounterId     String?
+  encounter       Encounter?          @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  status          MedRequestStatus    @default(active)
+  intent          MedRequestIntent    @default(order)
+  medicationCode  String
+  medicationDisplay String
+  dosageText      String
+  route           String
+  frequency       String
+  /// prescriber user id
+  requesterUserId String?
+
+  /// CPOE: weight declared missing + reason
+  weightMissingDeclared Boolean @default(false)
+  weightMissingReason   String?
+
+  /// Allergy override
+  allergyAcknowledged   Boolean @default(false)
+  allergyOverrideReason String?
+
+  /// Duplicate therapy acknowledged
+  duplicateTherapyAcknowledged Boolean @default(false)
+  duplicateOverrideReason       String?
+
+  /// Drug interaction stub acknowledged
+  interactionAcknowledged Boolean @default(false)
+  interactionOverrideReason String?
+
+  pharmacyStatus  PharmacyReviewStatus @default(pending)
+  pharmacyReviewedAt DateTime?
+  pharmacyReviewerId String?
+  pharmacyDecisionReason String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  administrations      MedicationAdministration[]
+  pharmacyInterventions PharmacyIntervention[]
+}
+
+/// Pharmacist-directed intervention or clarification tied to verification (MAR/DUR-lite)
+model PharmacyIntervention {
+  id                  String               @id @default(cuid())
+  medicationRequestId String
+  medicationRequest   MedicationRequest    @relation(fields: [medicationRequestId], references: [id], onDelete: Cascade)
+
+  category   String /// dose_review | formulary | clarification | allergy_review | duplicate_review
+  summary    String
+  resolved   Boolean @default(false)
+  createdAt DateTime @default(now())
+  authorUserId String?
+
+  @@index([medicationRequestId])
+}
+
+model MedicationAdministration {
+  id                 String               @id @default(cuid())
+  patientId          String
+  patient            Patient              @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  medicationRequestId String
+  medicationRequest  MedicationRequest   @relation(fields: [medicationRequestId], references: [id], onDelete: Cascade)
+
+  scheduledFor       DateTime
+  status             AdministrationStatus @default(scheduled)
+  administeredAt     DateTime?
+  performerUserId    String?
+  notGivenReason     String?
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Task {
+  id            String     @id @default(cuid())
+  patientId     String
+  patient       Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  encounterId   String?
+  encounter     Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  title         String
+  description   String?
+  code          String     /// e.g. VITALS, IO
+  status        TaskStatus @default(requested)
+  priority      String     @default("routine")
+  forRequestId  String?    /// optional link to MedRequest id
+  ownerUserId   String?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model AuditEvent {
+  id              String      @id @default(cuid())
+  occurredAt      DateTime    @default(now())
+  action          AuditAction
+  entityType      String      /// e.g. MedicationRequest
+  entityId        String?
+  userId          String?
+  user            User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  summary         String
+  beforeSnapshot  String?     /// JSON
+  afterSnapshot   String?     /// JSON
+  overrideReason  String?
+  ipHint          String?
+}

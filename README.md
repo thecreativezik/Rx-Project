@@ -1,36 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Smart Clinical OS — MVP demo
 
-## Getting Started
+Assistive clinical decision support with a **FHIR-minded data model** (Patient, Encounter, Condition, Observation, MedicationRequest, MedicationAdministration, Task, AuditEvent, pharmacy interventions). **Synthetic data only** — single seeded pediatric malaria case for demonstration. **Not for clinical use.**
 
-First, run the development server:
+## Setup
+
+From the repository root:
 
 ```bash
+npm install
+npx prisma migrate dev
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Configure `.env` with `DATABASE_URL="file:./dev.db"` (see `.env.example`). Prisma resolves the SQLite path relative to the `prisma/` directory.
+- `prisma migrate dev` applies migrations and, with the configured seed script, loads the synthetic demo patient.
+- Open [http://localhost:3000](http://localhost:3000) and use the **role switcher** (clinician, nurse, pharmacist, admin).
+- Reset data anytime: `npx prisma migrate reset` (recreates DB and re-seeds) or `npm run db:seed` after migrations.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Optional helpers: `npm run db:studio`, `npm run db:push` (prototyping without migrations — prefer migrate for this repo).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Production build:
 
-## Learn More
+```bash
+npm run build
+npm start
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Features (vertical slice)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Area | Behavior |
+| ---- | --------- |
+| **Chart** | Structured patient view; problems; encounter; FHIR Observation vitals; medication orders |
+| **CPOE** | Pediatric weight and allergy checks; duplicate therapy and stub drug–interaction paths with acknowledgement fields (`src/lib/cpoe.ts`) |
+| **Pharmacy** | Verification queue with documented **interventions**; approve/reject with rationale; audited |
+| **MAR (lite)** | Due/overdue administrations; gated by pharmacy approval in APIs |
+| **Tasks** | Nursing task board; status updates audited |
+| **Audit** | Actions with JSON snapshots plus override and pharmacy rationales |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Documentation
 
-## Deploy on Vercel
+| File | Topics |
+| ---- | ------- |
+| [`docs/SMART_CLINICAL_OS_PLAN.md`](docs/SMART_CLINICAL_OS_PLAN.md) | **Full product and build plan** (strategy, MVP scope, AI boundaries)—start here for agent context |
+| `docs/CLINICAL_GOVERNANCE.md` | Alert tiers, formulary stewardship, override taxonomy, safety KPI framing |
+| `ARCHITECTURE.md` | Rules vs LLM boundaries, citations, audit model |
+| `METRICS.md` | Pilot KPI suggestions |
+| `ROADMAP.md` | Phase 2 interoperability and integrations |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Stack
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Prisma ORM, SQLite.
